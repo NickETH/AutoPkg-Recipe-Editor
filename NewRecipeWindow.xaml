@@ -1,0 +1,82 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Neues Rezept" Width="640" SizeToContent="Height" WindowStartupLocation="CenterOwner"
+        ResizeMode="NoResize" FontFamily="Segoe UI" FontSize="13" ShowInTaskbar="False">
+  <Grid Margin="14">
+    <Grid.ColumnDefinitions>
+      <ColumnDefinition Width="150"/>
+      <ColumnDefinition Width="*"/>
+    </Grid.ColumnDefinitions>
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto"/>
+      <RowDefinition Height="Auto"/>
+      <RowDefinition Height="Auto"/>
+      <RowDefinition Height="Auto"/>
+      <RowDefinition Height="Auto"/>
+      <RowDefinition Height="Auto"/>
+      <RowDefinition Height="Auto"/>
+      <RowDefinition Height="Auto"/>
+      <RowDefinition Height="Auto"/>
+      <RowDefinition Height="Auto"/>
+      <RowDefinition Height="Auto"/>
+    </Grid.RowDefinitions>
+    <Grid.Resources>
+      <Style TargetType="TextBlock"><Setter Property="VerticalAlignment" Value="Center"/><Setter Property="Margin" Value="0,4"/></Style>
+      <Style TargetType="TextBox"><Setter Property="Margin" Value="0,4"/><Setter Property="Padding" Value="3"/></Style>
+      <Style TargetType="ComboBox"><Setter Property="Margin" Value="0,4"/></Style>
+    </Grid.Resources>
+
+    <TextBlock Grid.Row="0" Text="Format:"/>
+    <StackPanel Grid.Row="0" Grid.Column="1" Orientation="Horizontal" Margin="0,4">
+      <RadioButton Name="rbYaml" Content="YAML (.recipe.yaml)" IsChecked="True" Margin="0,0,20,0"/>
+      <RadioButton Name="rbPlist" Content="Plist (.recipe)"/>
+    </StackPanel>
+
+    <TextBlock Grid.Row="1" Text="Name (NAME):"/>
+    <TextBox Grid.Row="1" Grid.Column="1" Name="txtName" ToolTip="Wird als Input-Variable NAME eingetragen, z.B. 7-Zip"/>
+
+    <TextBlock Grid.Row="2" Text="Hersteller (VENDOR):"/>
+    <TextBox Grid.Row="2" Grid.Column="1" Name="txtVendor" ToolTip="Optional – leer lassen, um VENDOR wegzulassen"/>
+
+    <TextBlock Grid.Row="3" Text="Rezept-Typ:"/>
+    <ComboBox Grid.Row="3" Grid.Column="1" Name="cmbType" IsEditable="True" Text="download">
+      <ComboBoxItem>download</ComboBoxItem>
+      <ComboBoxItem>build</ComboBoxItem>
+      <ComboBoxItem>BMS</ComboBoxItem>
+      <ComboBoxItem>pkg</ComboBoxItem>
+      <ComboBoxItem>install</ComboBoxItem>
+    </ComboBox>
+
+    <TextBlock Grid.Row="4" Text="Identifier-Prefix:"/>
+    <TextBox Grid.Row="4" Grid.Column="1" Name="txtPrefix"/>
+
+    <TextBlock Grid.Row="5" Text="Identifier:"/>
+    <TextBox Grid.Row="5" Grid.Column="1" Name="txtIdentifier" FontFamily="Consolas"
+             ToolTip="Wird aus Prefix, Typ und Name vorgeschlagen; kann frei überschrieben werden"/>
+
+    <TextBlock Grid.Row="6" Text="Beschreibung:"/>
+    <TextBox Grid.Row="6" Grid.Column="1" Name="txtDescription"/>
+
+    <TextBlock Grid.Row="7" Text="ParentRecipe:" VerticalAlignment="Top" Margin="0,8,0,0"/>
+    <StackPanel Grid.Row="7" Grid.Column="1">
+      <DockPanel>
+        <Button Name="btnParentClear" DockPanel.Dock="Right" Content="✕" Width="28" Margin="4,4,0,4" ToolTip="Kein ParentRecipe"/>
+        <TextBox Name="txtParent" FontFamily="Consolas"
+                 ToolTip="Optional – Identifier des Eltern-Rezepts. Tippen filtert die Liste darunter, Klick übernimmt."/>
+      </DockPanel>
+      <ListBox Name="lstParent" Height="120" FontFamily="Consolas" FontSize="12"
+               ToolTip="Bekannte Rezepte (geöffnetes Rezept und Beispiel-Rezepte) – Klick übernimmt den Identifier"/>
+      <TextBlock Name="txtParentHint" Foreground="#777" FontSize="11" Margin="0,2,0,0"/>
+    </StackPanel>
+
+    <TextBlock Grid.Row="8" Text="MinimumVersion:"/>
+    <TextBox Grid.Row="8" Grid.Column="1" Name="txtMinVersion" Width="100" HorizontalAlignment="Left"/>
+
+    <TextBlock Grid.Row="9" Grid.ColumnSpan="2" Name="txtHint" Foreground="#666" TextWrapping="Wrap" Margin="0,8,0,0"/>
+
+    <StackPanel Grid.Row="10" Grid.ColumnSpan="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
+      <Button Name="btnCreate" Content="Anlegen" Width="100" Margin="4" Padding="6,3" IsDefault="True"/>
+      <Button Content="Abbrechen" Width="100" Margin="4" Padding="6,3" IsCancel="True"/>
+    </StackPanel>
+  </Grid>
+</Window>
