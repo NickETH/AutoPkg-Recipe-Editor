@@ -51,6 +51,9 @@
     </ToolBarTray>
 
     <StatusBar DockPanel.Dock="Bottom">
+      <StatusBarItem Name="sbProgress" Visibility="Collapsed">
+        <ProgressBar Name="prgSync" Width="220" Height="14"/>
+      </StatusBarItem>
       <StatusBarItem>
         <TextBlock Name="txtStatus" Text="Bereit"/>
       </StatusBarItem>

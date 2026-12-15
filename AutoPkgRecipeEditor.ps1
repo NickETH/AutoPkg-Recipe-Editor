@@ -9,6 +9,8 @@
     .recipe (plist) recipe. The formatting of the recipe is preserved. UI in German and English.
 .PARAMETER RecipePath
     Optional: recipe opened at start.
+.NOTES
+    Version: 1.0.3
 #>
 param(
     [string]$RecipePath,
@@ -68,6 +70,26 @@ function Show-Error($err) {
 
 function Set-Status([string]$text) {
     $script:txtStatus.Text = $text
+}
+
+# Progress bar in the status bar during the GitHub download. total = 0 -> running, count unknown.
+function Set-SyncProgress([string]$text, [int]$done = 0, [int]$total = 0) {
+    $script:sbProgress.Visibility = 'Visible'
+    $script:prgSync.IsIndeterminate = ($total -le 0)
+    if ($total -gt 0) { $script:prgSync.Maximum = $total; $script:prgSync.Value = [Math]::Min($done, $total) }
+    $step = if ($script:SyncStepCount -gt 1) { "[$($script:SyncStep)/$($script:SyncStepCount)] " } else { '' }
+    $count = if ($total -gt 0) { T " – $done von $total Dateien" " – $done of $total files" } else { '' }
+    Set-Status "$step$text$count"
+    if ($SmokeTestProcessor) { $script:SyncProgressLog.Add("$step$text$count") }
+    # let WPF redraw the window (the download runs on the UI thread)
+    $script:Window.Dispatcher.Invoke([Action]{ }, [Windows.Threading.DispatcherPriority]::Background)
+}
+
+$script:SyncProgressLog = New-Object System.Collections.Generic.List[string]   # smoke test only
+
+function Hide-SyncProgress {
+    $script:sbProgress.Visibility = 'Collapsed'
+    $script:prgSync.IsIndeterminate = $false
 }
 
 function New-Source([string]$name, [string]$prefix, [string]$localPath, [string]$gitHubUrl, [bool]$enabled = $true) {
@@ -157,16 +179,20 @@ function Sync-GitHubSource([AutoPkgInserter.SourceDef]$src) {
     }
     $api = "https://api.github.com/repos/$owner/$repo/contents/$path`?ref=$branch"
     $headers = @{ 'User-Agent' = $UserAgent; 'Accept' = 'application/vnd.github+json' }
+    $label = T "Lade $($src.Name) von GitHub" "Downloading $($src.Name) from GitHub"
+    Set-SyncProgress "$label…"
     $items = Invoke-RestMethod -Uri $api -Headers $headers -UseBasicParsing
     $tmp = "$($src.LocalPath).download"
     if (Test-Path $tmp) { Remove-Item $tmp -Recurse -Force }
     New-Item -ItemType Directory -Force $tmp | Out-Null
+    $files = @(@($items) | Where-Object { $_.type -eq 'file' -and $_.name -match '\.(py|recipe|yaml|plist)$' })
     $count = 0
-    foreach ($it in @($items)) {
-        if ($it.type -ne 'file' -or $it.name -notmatch '\.(py|recipe|yaml|plist)$') { continue }
+    foreach ($it in $files) {
+        Set-SyncProgress $label $count $files.Count
         Invoke-WebRequest -Uri $it.download_url -OutFile (Join-Path $tmp $it.name) -UseBasicParsing -Headers @{ 'User-Agent' = $UserAgent }
         $count++
     }
+    Set-SyncProgress $label $count $files.Count
     if (Test-Path $src.LocalPath) { Remove-Item $src.LocalPath -Recurse -Force }
     Move-Item $tmp $src.LocalPath
     T "$count Dateien" "$count files"
@@ -196,6 +222,8 @@ function Sync-ExampleSource([AutoPkgInserter.SourceDef]$src) {
     if (-not $src.LocalPath) { $src.LocalPath = Join-Path $ManagedSourcesDir ('examples\' + (Get-SafeName $src.Name)) }
     if (-not (Test-ManagedPath $src.LocalPath)) { return (T 'übersprungen (lokaler Ordner wird nicht überschrieben)' 'skipped (local folder is never overwritten)') }
     $headers = @{ 'User-Agent' = $UserAgent; 'Accept' = 'application/vnd.github+json' }
+    $label = T "Lade Beispiel-Rezepte $($src.Name) von GitHub" "Downloading example recipes $($src.Name) from GitHub"
+    Set-SyncProgress "$label…"
     $tree = Invoke-RestMethod -Uri "https://api.github.com/repos/$($g.Owner)/$($g.Repo)/git/trees/$($g.Branch)?recursive=1" -Headers $headers -UseBasicParsing
     $prefix = if ($g.Path) { "$($g.Path)/" } else { '' }
     $manifestPath = Join-Path $src.LocalPath '.manifest.json'
@@ -227,9 +255,11 @@ function Sync-ExampleSource([AutoPkgInserter.SourceDef]$src) {
         $targets.Add($target)
         $urlToRel[$url] = $rel
     }
-    Set-Status (T "Lade $($src.Name): $($urls.Count) von $($manifest.Count) Rezepten…" "Downloading $($src.Name): $($urls.Count) of $($manifest.Count) recipes…")
-    [Windows.Forms.Application]::DoEvents()
-    $errors = [AutoPkgInserter.ParallelDownloader]::Download($urls.ToArray(), $targets.ToArray(), $UserAgent, 8)
+    # download in the background, meanwhile keep the progress bar going
+    $task = [AutoPkgInserter.ParallelDownloader]::DownloadAsync($urls.ToArray(), $targets.ToArray(), $UserAgent, 8)
+    while (-not $task.Wait(150)) { Set-SyncProgress $label ([AutoPkgInserter.ParallelDownloader]::Completed) $urls.Count }
+    Set-SyncProgress $label $urls.Count $urls.Count
+    $errors = $task.Result
     foreach ($e in $errors) { $manifest.Remove($urlToRel[($e -split ': ', 2)[0]]) }   # retried on the next update
     [IO.File]::WriteAllText((Join-Path $tmp '.manifest.json'), ($manifest | ConvertTo-Json), (New-Object Text.UTF8Encoding $false))
     if (Test-Path $src.LocalPath) { Remove-Item $src.LocalPath -Recurse -Force }
@@ -245,26 +275,29 @@ function Sync-AllSources {
     $script:Window.Cursor = [Windows.Input.Cursors]::Wait
     $report = @()
     $failed = $false
+    $script:SyncStep = 0
+    $script:SyncStepCount = @(@($script:Settings.Sources) + @($script:Settings.ExampleSources) | Where-Object { $_.Enabled -and $_.GitHubUrl }).Count
     try {
         foreach ($src in $script:Settings.Sources) {
             if (-not $src.Enabled -or -not $src.GitHubUrl) { continue }
-            Set-Status (T "Lade $($src.Name) von GitHub…" "Downloading $($src.Name) from GitHub…")
-            [Windows.Forms.Application]::DoEvents()
+            $script:SyncStep++
             try { $report += "$($src.Name): $(Sync-GitHubSource $src)" }
             catch { $report += "$($src.Name): $(T 'FEHLER' 'ERROR') - $($_.Exception.Message)"; $failed = $true }
         }
         foreach ($src in $script:Settings.ExampleSources) {
             if (-not $src.Enabled -or -not $src.GitHubUrl) { continue }
-            Set-Status (T "Lade Beispiel-Rezepte $($src.Name) von GitHub…" "Downloading example recipes $($src.Name) from GitHub…")
-            [Windows.Forms.Application]::DoEvents()
+            $script:SyncStep++
             try { $report += "$($src.Name): $(Sync-ExampleSource $src)" }
             catch { $report += "$($src.Name): $(T 'FEHLER' 'ERROR') - $($_.Exception.Message)"; $failed = $true }
         }
         Save-Settings
+        $script:SyncStepCount = 0
+        Set-SyncProgress (T 'Lese Processors und Beispiele ein…' 'Reading processors and examples…')
+        Update-Catalog
     } finally {
         $script:Window.Cursor = $null
+        Hide-SyncProgress
     }
-    Update-Catalog
     Set-Status ((T 'GitHub-Aktualisierung: ' 'GitHub update: ') + ($report -join ' | '))
     $script:SyncReport = $report
     if (($failed -or $report -match 'FEHLER|ERROR') -and -not $SmokeTestProcessor) { [void](Show-Message ($report -join "`n") 'Warning') }
@@ -893,7 +926,7 @@ $script:Window = [Windows.Markup.XamlReader]::Parse([IO.File]::ReadAllText((Join
 Convert-UiLanguage $script:Window
 $script:Window.Title = $AppTitle
 foreach ($n in 'btnNew', 'mnuNew', 'mnuOpen', 'mnuSave', 'mnuSaveAs', 'mnuReload', 'mnuExit', 'mnuSync', 'mnuSources', 'mnuLangDe', 'mnuLangEn', 'btnOpen', 'btnSave', 'btnSaveAs', 'btnReload', 'btnSync', 'btnSources', 'cmbOptional', 'chkComment',
-    'txtStatus', 'txtCatalogInfo', 'cmbSourceFilter', 'txtSearch', 'gridProcs', 'txtIdent', 'txtWarn', 'txtDesc',
+    'txtStatus', 'sbProgress', 'prgSync', 'txtCatalogInfo','cmbSourceFilter', 'txtSearch', 'gridProcs', 'txtIdent', 'txtWarn', 'txtDesc',
     'gridInputs', 'txtOutputs', 'btnSource', 'tabDetails', 'tabExamples', 'cmbExamples', 'btnExampleInsert', 'btnExampleView', 'txtExampleInfo', 'txtExample', 'lstSteps', 'btnInsert', 'btnUp', 'btnDown', 'btnDelete', 'txtFile', 'txtRecipe') {
     Set-Variable -Scope Script -Name $n -Value $script:Window.FindName($n)
 }
@@ -1106,6 +1139,8 @@ function Invoke-SmokeTest {
         $script:RecipePathCurrent = $SmokeTestNewRecipe
     }
     $log += "sync=$($script:SyncReport -join ' | ')"
+    $p = $script:SyncProgressLog
+    if ($p.Count) { $log += "progress: $($p.Count) updates | " + ((@($p[0], $p[[int]($p.Count / 4)], $p[[int]($p.Count / 2)], $p[[int]($p.Count * 3 / 4)], $p[$p.Count - 1])) -join ' | ') }
     $log += "catalog=$($script:Catalog.Count)"
     $txtSearch.Text = $SmokeTestProcessor
     Update-Filter

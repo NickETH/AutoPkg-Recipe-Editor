@@ -2085,6 +2085,17 @@ namespace AutoPkgInserter
     /// <summary>Downloads many small files in parallel (used for the example recipes).</summary>
     public static class ParallelDownloader
     {
+        // number of finished files (ok or failed) of the running download, for the progress display
+        private static int completed;
+        public static int Completed { get { return System.Threading.Thread.VolatileRead(ref completed); } }
+
+        // runs Download in the background so the UI can show progress
+        public static System.Threading.Tasks.Task<string[]> DownloadAsync(string[] urls, string[] targets, string userAgent, int parallel)
+        {
+            System.Threading.Interlocked.Exchange(ref completed, 0);
+            return System.Threading.Tasks.Task.Run(() => Download(urls, targets, userAgent, parallel));
+        }
+
         public static string[] Download(string[] urls, string[] targets, string userAgent, int parallel)
         {
             System.Net.ServicePointManager.DefaultConnectionLimit = Math.Max(System.Net.ServicePointManager.DefaultConnectionLimit, parallel);
@@ -2107,6 +2118,7 @@ namespace AutoPkgInserter
                     errors.Add(urls[i] + ": " + e.Message);
                     try { if (File.Exists(targets[i])) File.Delete(targets[i]); } catch (Exception) { }
                 }
+                finally { System.Threading.Interlocked.Increment(ref completed); }
             });
             return errors.ToArray();
         }
